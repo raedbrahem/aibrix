@@ -415,7 +415,9 @@ var (
 				Raw: Histogram,
 			},
 			EngineMetricsNameMapping: map[string]string{
-				EngineNameVLLM: "vllm:time_per_output_token_seconds",
+				// vLLM removed time_per_output_token_seconds in v0.15; inter_token_latency_seconds
+				// replaces it and exists since v0.10.2.
+				EngineNameVLLM: "vllm:inter_token_latency_seconds",
 				"sglang":       "sglang:inter_token_latency_seconds",
 				"trtllm":       "trtllm_time_per_output_token_seconds",
 			},
@@ -695,7 +697,7 @@ var (
 			MetricType: MetricType{
 				Query: PromQL,
 			},
-			PromQL:      `histogram_quantile(0.95, sum by(le) (rate(vllm:time_per_output_token_seconds_bucket{instance="${instance}", job="pods"}[5m])))`,
+			PromQL:      `histogram_quantile(0.95, sum by(le) (rate(vllm:inter_token_latency_seconds_bucket{instance="${instance}", job="pods"}[5m])))`,
 			Description: "95th tpot in last 5 mins",
 		},
 		AvgTPOT5mPod: {
@@ -704,7 +706,7 @@ var (
 			MetricType: MetricType{
 				Query: PromQL,
 			},
-			PromQL:      `increase(vllm:time_per_output_token_seconds_sum{instance="${instance}", job="pods"}[5m]) / increase(vllm:time_per_output_token_seconds_count{instance="${instance}", job="pods"}[5m])`,
+			PromQL:      `increase(vllm:inter_token_latency_seconds_sum{instance="${instance}", job="pods"}[5m]) / increase(vllm:inter_token_latency_seconds_count{instance="${instance}", job="pods"}[5m])`,
 			Description: "Average tpot in last 5 mins",
 		},
 		AvgPromptToksPerReq: {

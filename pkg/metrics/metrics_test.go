@@ -43,3 +43,17 @@ func TestHistogramMeanQueriesDivideSumByCount(t *testing.T) {
 		})
 	}
 }
+
+// vLLM removed time_per_output_token_seconds in v0.15, so TPOT must be read
+// from inter_token_latency_seconds or it is empty on current vLLM.
+func TestVLLMTPOTReadsInterTokenLatency(t *testing.T) {
+	const removed = "vllm:time_per_output_token_seconds"
+
+	assert.Equal(t, "vllm:inter_token_latency_seconds",
+		Metrics[TimePerOutputTokenSeconds].EngineMetricsNameMapping[EngineNameVLLM])
+	for _, name := range []string{P95TPOT5mPod, AvgTPOT5mPod} {
+		promQL := Metrics[name].PromQL
+		assert.NotContains(t, promQL, removed, name)
+		assert.Contains(t, promQL, "vllm:inter_token_latency_seconds_", name)
+	}
+}

@@ -52,9 +52,9 @@ class TestMultiEngineMetricsSupport:
             == "aibrix:time_to_first_token_seconds"
         )
 
-        assert "vllm:time_per_output_token_seconds" in rules
+        assert "vllm:inter_token_latency_seconds" in rules
         assert (
-            rules["vllm:time_per_output_token_seconds"].new_name
+            rules["vllm:inter_token_latency_seconds"].new_name
             == "aibrix:time_per_output_token_seconds"
         )
 
@@ -186,7 +186,7 @@ class TestMultiEngineMetricsSupport:
             == "aibrix:time_to_first_token_seconds"
         )
 
-        vllm_tpot_rule = vllm_rules["vllm:time_per_output_token_seconds"]
+        vllm_tpot_rule = vllm_rules["vllm:inter_token_latency_seconds"]
         sglang_tpot_rule = sglang_rules["sglang:time_per_output_token_seconds"]
         assert (
             vllm_tpot_rule.new_name
@@ -360,7 +360,7 @@ class TestHybridMappingStrategy:
             "vllm:prompt_tokens",
             "vllm:generation_tokens",
             "vllm:time_to_first_token_seconds",
-            "vllm:time_per_output_token_seconds",
+            "vllm:inter_token_latency_seconds",
             "vllm:e2e_request_latency_seconds",
         ]
         for metric in essential_mapped:
