@@ -404,6 +404,59 @@ func TestCustomMetricsFetcher_FetchPodMetricsKeepsFractionalValues(t *testing.T)
 	}
 }
 
+// The custom metrics client takes no context, so a hung custom metrics backend
+// must not hold the fetch past the caller's deadline (#3606).
+func TestCustomMetricsFetcher_FetchPodMetricsHonorsContextDeadline(t *testing.T) {
+	block := make(chan struct{})
+	defer close(block)
+	fetcher := NewCustomMetricsFetcher(&stubCustomMetricsClient{
+		value: &custommetricsv1beta2.MetricValue{Value: resource.MustParse("1")},
+		block: block,
+	})
+	pod := corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "pod-1",
+			Namespace: "default",
+		},
+	}
+	source := autoscalingv1alpha1.MetricSource{
+		MetricSourceType: autoscalingv1alpha1.CUSTOM,
+		TargetMetric:     "queue_depth",
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	actualMetricValue, err := fetcher.FetchPodMetrics(ctx, pod, source)
+
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Equal(t, 0.0, actualMetricValue)
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+func TestCustomMetricsFetcher_FetchPodMetricsCanceledContextReturnsError(t *testing.T) {
+	fetcher := NewCustomMetricsFetcher(&stubCustomMetricsClient{
+		value: &custommetricsv1beta2.MetricValue{Value: resource.MustParse("1")},
+	})
+	pod := corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "pod-1",
+			Namespace: "default",
+		},
+	}
+	source := autoscalingv1alpha1.MetricSource{
+		MetricSourceType: autoscalingv1alpha1.CUSTOM,
+		TargetMetric:     "queue_depth",
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	actualMetricValue, err := fetcher.FetchPodMetrics(ctx, pod, source)
+
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 0.0, actualMetricValue)
+}
+
 func TestExternalMetricsFetcher_FetchPodMetricsFromK8sExternalMetrics(t *testing.T) {
 	externalClient := &externalmetricsfake.FakeExternalMetricsClient{}
 	externalClient.AddReactor("list", "queue_depth", func(action clientgotesting.Action) (bool, runtime.Object, error) {
@@ -497,6 +550,8 @@ func parseURL(rawURL string) (string, string) {
 type stubCustomMetricsClient struct {
 	value *custommetricsv1beta2.MetricValue
 	err   error
+	// block, when set, holds GetForObject until it is closed, like a hung backend.
+	block chan struct{}
 }
 
 func (s *stubCustomMetricsClient) RootScopedMetrics() custom_metrics.MetricsInterface {
@@ -508,6 +563,9 @@ func (s *stubCustomMetricsClient) NamespacedMetrics(string) custom_metrics.Metri
 }
 
 func (s *stubCustomMetricsClient) GetForObject(schema.GroupKind, string, string, labels.Selector) (*custommetricsv1beta2.MetricValue, error) {
+	if s.block != nil {
+		<-s.block
+	}
 	return s.value, s.err
 }
 

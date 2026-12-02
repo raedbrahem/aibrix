@@ -28,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/klog/v2"
+	custommetricsv1beta2 "k8s.io/metrics/pkg/apis/custom_metrics/v1beta2"
 	"k8s.io/metrics/pkg/client/clientset/versioned"
 	"k8s.io/metrics/pkg/client/custom_metrics"
 	"k8s.io/metrics/pkg/client/external_metrics"
@@ -207,15 +208,37 @@ func (f *CustomMetricsFetcher) fetchCustomMetric(ctx context.Context, pod v1.Pod
 		Kind:  "Pod",
 	}
 
-	metricList, err := f.customMetricsClient.NamespacedMetrics(pod.Namespace).GetForObject(podGK, podRef.Name, source.TargetMetric, labels.Everything())
-	if err != nil {
-		klog.Warningf("Failed to fetch custom metric %s for pod %s: %v", source.TargetMetric, pod.Name, err)
+	if err := ctx.Err(); err != nil {
 		return 0.0, err
+	}
+
+	// GetForObject takes no context: it sends the request with context.TODO(). Run it
+	// in a goroutine so ctx bounds this fetch. A request abandoned here keeps running
+	// until the API server's request timeout ends it.
+	type customMetricResult struct {
+		value *custommetricsv1beta2.MetricValue
+		err   error
+	}
+	done := make(chan customMetricResult, 1)
+	go func() {
+		value, err := f.customMetricsClient.NamespacedMetrics(pod.Namespace).GetForObject(podGK, podRef.Name, source.TargetMetric, labels.Everything())
+		done <- customMetricResult{value: value, err: err}
+	}()
+
+	var result customMetricResult
+	select {
+	case result = <-done:
+	case <-ctx.Done():
+		result.err = ctx.Err()
+	}
+	if result.err != nil {
+		klog.Warningf("Failed to fetch custom metric %s for pod %s: %v", source.TargetMetric, pod.Name, result.err)
+		return 0.0, result.err
 	}
 
 	// Quantity.Value() rounds up to a whole number, which would turn a fractional
 	// reading such as "500m" into 1. Keep the fraction, as the external metrics path does.
-	return metricList.Value.AsApproximateFloat64(), nil
+	return result.value.Value.AsApproximateFloat64(), nil
 }
 
 // ExternalMetricsFetcher handles external metrics with per-pod adaptation
